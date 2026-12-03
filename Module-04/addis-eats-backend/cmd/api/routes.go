@@ -23,7 +23,7 @@ func (app *application) routes() http.Handler {
 
 	//menu
 	mux.HandleFunc("GET /v1/dishes", app.listDishes)
-	mux.HandleFunc("GET /v1/dishes/{id}", app.getDish)
+	mux.HandleFunc("GET /v1/dishes/{id}", app.showDish)
 
 	//orders
 	mux.HandleFunc("POST /v1/orders", app.createOrder)
@@ -44,5 +44,11 @@ func (app *application) notFoundRoute(w http.ResponseWriter, r *http.Request) {
 }
 
 func (app *application) health(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, "OK")
+	writeJSON(w, http.StatusOK, envelope{
+		"data": map[string]string{
+			"status":      "available",
+			"environment": "development",
+			"version":     "v1",
+		},
+	})
 }
