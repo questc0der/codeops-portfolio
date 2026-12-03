@@ -10,7 +10,11 @@ import (
 
 type contextKey string
 
-const requestIDKey contextKey = "requestID"
+const (
+	requestIDKey contextKey = "requestID"
+	loggerKey    contextKey = "logger"
+	userKey      contextKey = "user"
+)
 
 func requestIDFrom(r *http.Request) string {
 	id, ok := r.Context().Value(requestIDKey).(string)
@@ -36,7 +40,7 @@ func (app *application) recoverPanic(next http.Handler) http.Handler {
 			if rec := recover(); rec != nil {
 				// Signal the HTTP server to close the connection after responding [19, 20]
 				w.Header().Set("Connection", "close")
-				app.serverError(w, fmt.Errorf("panic: %v", rec))
+				app.serverError(w, r, fmt.Errorf("panic: %v", rec))
 			}
 		}()
 		next.ServeHTTP(w, r)
@@ -48,13 +52,13 @@ func (app *application) requestID(next http.Handler) http.Handler {
 		id := r.Header.Get("X-Request-Id")
 		if id == "" {
 			id = newID()
-		} else {
-			if len(id) > 64 {
-				id = id[:64]
-			}
+		} else if len(id) > 64 {
+			id = id[:64]
 		}
 		w.Header().Set("X-Request-Id", id)
+		reqLogger := app.logger.With("request_id", id)
 		ctx := context.WithValue(r.Context(), requestIDKey, id)
+		ctx = context.WithValue(ctx, loggerKey, reqLogger)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
@@ -64,13 +68,16 @@ func (app *application) logRequest(next http.Handler) http.Handler {
 		start := time.Now()
 		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(sw, r)
-		app.logger.Printf(
-			"%s %s %d %s %s",
-			r.Method,
-			r.URL.Path,
-			sw.status,
-			time.Since(start).Round(time.Millisecond),
-			requestIDFrom(r),
+		if r.URL.Path == "/v1/health" {
+			return
+		}
+		loggerFrom(r).Info(
+			"request completed",
+			"method", r.Method,
+			"path", r.URL.Path,
+			"status", sw.status,
+			"duration_ms", time.Since(start).Milliseconds(),
+			// "bytes", sw.written,
 		)
 	})
 }
