@@ -1,61 +1,62 @@
 package order
 
 import (
-    "errors"
-    "fmt"
+	"errors"
+	"time"
 
-    "example.com/m/internal/delivery"
-    "example.com/m/internal/menu"
+	"example.com/m/internal/delivery"
+	"example.com/m/internal/menu"
 )
 
-var ErrEmptyOrder = errors.New("order is empty")
-
-const (
-    ServiceFeePercent = 5
-    FreeDeliveryThreshold = 100000
+var (
+	ErrEmptyOrder = errors.New("order must contain at least one item")
+	ErrNotFound   = errors.New("order not found")
 )
 
+// Order represents an active food delivery order.
 type Order struct {
-    Items []menu.Dish
-    Area  string
+	ID          string      `json:"id"`
+	Area        string      `json:"area"`
+	Phone       string      `json:"phone"`
+	Items       []menu.Dish `json:"items"`
+	Status      Status      `json:"status"`       // Custom enum type with custom JSON marshaling
+	TotalSantim int         `json:"total_santim"` // Money remains integer santim across calculation and output
+	PlacedAt    time.Time   `json:"placed_at"`
 }
 
-func (o *Order) AddItem(d menu.Dish) {
-    o.Items = append(o.Items, d)
+func New(area, phone string, items []menu.Dish) Order {
+	return Order{
+		Area:   area,
+		Phone:  phone,
+		Items:  items,
+		Status: StatusPlaced,
+	}
 }
 
-func (o Order) SubtotalSantim() int {
-    subtotal := 0
+// ComputeTotal calculates pricing, 5% service fees, and delivery fees.
+// TEACHING NOTE: Pricing logic is calculated on the server using validated dish data.
+// Clients must never supply item prices or totals in request payloads.
+func (o *Order) ComputeTotal() (int, error) {
+	if len(o.Items) == 0 {
+		return 0, ErrEmptyOrder
+	}
 
-    for _, item := range o.Items {
-        subtotal += item.PriceSantim
-    }
+	subtotal := 0
+	for _, item := range o.Items {
+		subtotal += item.PriceSantim
+	}
 
-    return subtotal
-}
+	serviceFee := int(float64(subtotal) * 0.05)
 
-func (o Order) TotalSantim() (int, error) {
-    if len(o.Items) == 0 {
-        return 0, ErrEmptyOrder
-    }
+	deliveryFee := 0
+	if subtotal < 50000 { // Free delivery for subtotals >= 50,000 santim (500 ETB)
+		fee, err := delivery.FeeSantim(o.Area)
+		if err != nil {
+			return 0, err
+		}
+		deliveryFee = fee
+	}
 
-    subtotal := o.SubtotalSantim()
-
-    serviceFee := subtotal * ServiceFeePercent / 100
-
-    deliveryFee := 0
-
-    if subtotal < FreeDeliveryThreshold {
-        fee, err := delivery.FeeSantim(o.Area)
-
-        if err != nil {
-            return 0, fmt.Errorf("delivery fee: %w", err)
-        }
-
-        deliveryFee = fee
-    }
-
-    total := subtotal + serviceFee + deliveryFee
-
-    return total, nil
+	o.TotalSantim = subtotal + serviceFee + deliveryFee
+	return o.TotalSantim, nil
 }
