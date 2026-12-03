@@ -2,6 +2,7 @@ package main
 
 import (
 	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"time"
@@ -18,15 +19,29 @@ type config struct {
 
 type application struct {
 	config config
-	logger *log.Logger
+	logger *slog.Logger
 	dishes menu.DishReader
 	orders order.Store
 }
 
 func main() {
 
+	var env = os.Getenv("ENV")
+	if env == "" {
+		env = "development"
+	}
+
+	var handler slog.Handler
+	if env == "development" {
+		handler = slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug})
+	} else {
+		handler = slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo})
+	}
+
+	logger := slog.New(handler)
+
 	app := &application{
-		logger: log.New(os.Stdout, "", log.LstdFlags),
+		logger: logger,
 		dishes: menu.NewMemoryStore(),
 		orders: order.NewMemoryStore(),
 	}
